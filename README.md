@@ -29,12 +29,23 @@ lines: `@status` (`open`/`resolved`/`wontfix`/`deprecated`), `@priority`
 alias), `@author`, and `@see`. Legacy `P0`–`P3` values are accepted in
 `@priority`, but canonical output uses the words.
 
-Directives start at the beginning of a normalized line (column 0) and may
-appear anywhere in the note, including after body text. Indented lines such as
-`  @status open` are body text; to write directive-looking text at column 0,
-escape the `@` (`\@status open`). The blank line shown above is optional — it
-is only for readability. `@see` may also appear inline in titles or prose (`See
+Directives start at the beginning of a normalized line (column 0, after
+comment markers and block-comment decoration are stripped) and may appear
+anywhere in the note, including after body text. Any horizontal whitespace
+left between the comment marker and `@` is ignored, so `//        @status open`
+and ` *   @status open` are directives. In standalone `.dn` / `.devnotes`
+files there is no comment marker, so a leading-indented `  @status open` is
+body text. To write literal directive-looking text, escape the `@`
+(`\@status open`). The blank line shown above is optional — it is only for
+readability. `@see` may also appear inline in titles or prose (`See
 @see #other-id`), with a strict `#id`, URL, or quoted target.
+
+DevNotes live in `//` line comments or `/* ... */` block comments in Go,
+TypeScript/TSX, JavaScript/JSX/MJS/CJS, or as bare text in `.dn` /
+`.devnotes` files. Comments may be indented inside functions; formatting
+preserves the host indentation and comment prefix. A one-line
+`/* @note ... */` block is expanded to the canonical multi-line block form
+when formatted.
 
 Notes written in the old positional style can be rewritten in place:
 
@@ -125,9 +136,10 @@ It implements the DevNotes LSP Feature Specification v1.0 (LSP-3 conformance):
   `@see` add/remove/jump-to-target, and note/file canonical formatting.
 - **Navigation & edits** — `definition`/`references` across the workspace,
   `documentLink` on every `@see`, workspace-wide `rename` with
-  `prepareRename` (rejects ambiguous IDs), canonical `formatting` (safe
-  inside Go/TS comments), `foldingRange`, `selectionRange`, `inlayHint` and
-  `codeLens`. The server deliberately does not advertise
+  `prepareRename` (rejects ambiguous IDs), canonical `formatting` (safe in
+  indented Go/TS line and block comments, expanding one-line `/* ... */`
+  notes to multi-line blocks), `foldingRange`, `selectionRange`, `inlayHint`
+  and `codeLens`. The server deliberately does not advertise
   `documentSymbol`/`workspace/symbol`: generic symbol UIs merge every client,
   so notes would pollute the host language's outline. Notes live in their own
   panel instead (see `:DevNotesSymbols`).
@@ -170,7 +182,8 @@ just installing it) and adds the reviewer surface:
 - `:DevNotesSymbols` — the dedicated notes panel: a separate workspace
   outline that never mixes with the host language's symbols (see below)
 - `:DevNotesNext` / `:DevNotesPrev` — cycle notes in the file
-- `:DevNotesFormat` — explicit canonical formatting (never on save)
+- `:DevNotesFormat` — explicit canonical formatting (never on save); keeps
+  comment indentation and expands one-line `/* ... */` notes
 - `require('devnotes.statusline').component()` — current note's
   `category · status · priority` (priority as a word) for your statusline
 

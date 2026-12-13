@@ -1,6 +1,7 @@
 package pipeline
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/asaidimu/devnotes/engine/internal/model"
@@ -70,6 +71,122 @@ func TestCheckFileGoLineComment(t *testing.T) {
 	r := n.Range
 	if r.StartLine != 2 || r.StartCol != 3 {
 		t.Fatalf("range %+v, want start 2,3", r)
+	}
+}
+
+func TestCheckFileGoIndentedLineComment(t *testing.T) {
+	src := "package p\n\n" +
+		"func F() {\n" +
+		"\t// @note #g observation : Indented\n" +
+		"\t// @status open\n" +
+		"\t// body line\n" +
+		"}\n"
+	res, err := CheckFile("a.go", ".go", []byte(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.NoteLocs) != 1 {
+		t.Fatalf("want 1 note, got %d", len(res.NoteLocs))
+	}
+	loc := res.NoteLocs[0]
+	n := loc.Note
+	// Header at source line 3, col 4 ("\t// ").
+	if n.Range.StartLine != 3 || n.Range.StartCol != 4 {
+		t.Fatalf("range %+v, want start 3,4", n.Range)
+	}
+	if len(loc.Prefixes) < 3 || loc.Prefixes[0] != "\t// " {
+		t.Fatalf("prefixes %q, want first \"\\t// \"", loc.Prefixes)
+	}
+}
+
+func TestCheckFileGoIndentedBlockComment(t *testing.T) {
+	src := "package p\n\n" +
+		"func F() {\n" +
+		"\t/*\n" +
+		"\t * @note #b observation : Indented\n" +
+		"\t * body line\n" +
+		"\t */\n" +
+		"}\n"
+	res, err := CheckFile("a.go", ".go", []byte(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.NoteLocs) != 1 {
+		t.Fatalf("want 1 note, got %d", len(res.NoteLocs))
+	}
+	loc := res.NoteLocs[0]
+	n := loc.Note
+	// Header at source line 4, col 4 ("\t * ").
+	if n.Range.StartLine != 4 || n.Range.StartCol != 4 {
+		t.Fatalf("range %+v, want start 4,4", n.Range)
+	}
+	if len(loc.Prefixes) < 2 || loc.Prefixes[0] != "\t * " {
+		t.Fatalf("prefixes %q, want first \"\\t * \"", loc.Prefixes)
+	}
+}
+
+func TestCheckFileDNIndentedDirectiveStaysBody(t *testing.T) {
+	src := "@note #x observation : Title\n  @status open\n"
+	res, err := CheckFile("a.dn", ".dn", []byte(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.NoteLocs) != 1 {
+		t.Fatalf("want 1 note, got %d", len(res.NoteLocs))
+	}
+	n := res.NoteLocs[0].Note
+	if n.HasStatus {
+		t.Fatalf("indented @status in .dn must remain body, got status %q", n.Status)
+	}
+	if !strings.Contains(n.Body, "  @status open") {
+		t.Fatalf("body lost indented directive-looking line: %q", n.Body)
+	}
+}
+
+func TestCheckFileGoArbitraryDirectivePadding(t *testing.T) {
+	src := "package p\n\n" +
+		"//        @note #i observation : Indented\n" +
+		"//            @status open\n" +
+		"func F() {}\n"
+	res, err := CheckFile("a.go", ".go", []byte(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.NoteLocs) != 1 {
+		t.Fatalf("want 1 note, got %d", len(res.NoteLocs))
+	}
+	n := res.NoteLocs[0].Note
+	if !n.HasStatus || n.Status != "open" {
+		t.Fatalf("indented @status not recognized: HasStatus=%v Status=%q", n.HasStatus, n.Status)
+	}
+	// "@note" sits at source column 10: "//" + 8 spaces.
+	if n.Range.StartLine != 2 || n.Range.StartCol != 10 {
+		t.Fatalf("range %+v, want start 2,10", n.Range)
+	}
+}
+
+func TestCheckFileGoSingleLineBlockComment(t *testing.T) {
+	src := "package p\n\n" +
+		"func F() {\n" +
+		"\t/* @note #s observation : Single */\n" +
+		"}\n"
+	res, err := CheckFile("a.go", ".go", []byte(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.NoteLocs) != 1 {
+		t.Fatalf("want 1 note, got %d", len(res.NoteLocs))
+	}
+	loc := res.NoteLocs[0]
+	n := loc.Note
+	if n.Range.StartLine != 3 || n.Range.StartCol != 4 {
+		t.Fatalf("range %+v, want start 3,4", n.Range)
+	}
+	if n.Range.EndLine != 3 || n.Range.EndCol <= n.Range.StartCol {
+		t.Fatalf("range %+v, want a non-empty span on line 3", n.Range)
+	}
+	if len(loc.Prefixes) == 0 || loc.Prefixes[0] != "\t/* " {
+		t.Fatalf("prefixes %q, want first \"\\t/* \"", loc.Prefixes)
 	}
 }
 

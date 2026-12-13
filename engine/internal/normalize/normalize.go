@@ -72,6 +72,28 @@ func stripLineMarker(line, marker string) string {
 	return rest
 }
 
+// directiveIndent reports the leading horizontal whitespace before a
+// directive-like token and whether the line has one.
+func directiveIndent(line string) (int, bool) {
+	i := 0
+	for i < len(line) && (line[i] == ' ' || line[i] == '\t') {
+		i++
+	}
+	return i, i < len(line) && line[i] == '@'
+}
+
+// trimDirectivePadding removes any horizontal whitespace between a comment
+// marker and a directive-like token, so directives may be indented by any
+// amount without becoming body text. Lines whose first non-space character is
+// not '@' are left untouched so body indentation stays significant.
+func trimDirectivePadding(line string) (string, uint) {
+	i, ok := directiveIndent(line)
+	if !ok || i == 0 {
+		return line, 0
+	}
+	return line[i:], uint(i)
+}
+
 func normalizeLines(r Region) (string, SourceMap) {
 	marker := "//"
 	// Sniff the marker from the first line (some adapters use # or --).
@@ -82,17 +104,31 @@ func normalizeLines(r Region) (string, SourceMap) {
 		}
 	}
 	lines := strings.Split(r.Raw, "\n")
-	var out []string
-	m := SourceMap{}
+	stripped := make([]string, len(lines))
+	shifts := make([]uint, len(lines))
 	for i, ln := range lines {
 		shift := uint(0)
 		if strings.HasPrefix(ln, marker) {
-			stripped := stripLineMarker(ln, marker)
-			shift = uint(len(ln) - len(stripped))
-			ln = stripped
+			ln = stripLineMarker(ln, marker)
+			shift = uint(len(lines[i]) - len(ln))
+		}
+		stripped[i] = ln
+		shifts[i] = shift
+	}
+
+	var out []string
+	m := SourceMap{}
+	for i, ln := range stripped {
+		shift := shifts[i]
+		if r.LineStyle {
+			trimmed, extra := trimDirectivePadding(ln)
+			ln = trimmed
+			shift += extra
 		}
 		out = append(out, ln)
-		m.Lines = append(m.Lines, LineRef{Line: r.StartLine + uint(i), Shift: shift})
+		// Raw starts at the first comment marker, so the host's leading
+		// indentation (r.StartCol) precedes the stripped marker.
+		m.Lines = append(m.Lines, LineRef{Line: r.StartLine + uint(i), Shift: r.StartCol + shift})
 	}
 	return strings.Join(out, "\n"), m
 }
@@ -103,15 +139,26 @@ func normalizeBlock(r Region) (string, SourceMap) {
 	// Single-line block: "/* @note ... */".
 	if len(lines) == 1 {
 		line := lines[0]
-		line = strings.TrimPrefix(line, "/*")
-		line = strings.TrimSuffix(line, "*/")
+		// The content sits on the same line as the opener, so the host
+		// indentation (r.StartCol) still precedes it.
+		shift := r.StartCol
+		if strings.HasPrefix(line, "/*") {
+			line = line[2:]
+			shift += 2
+		}
+		if strings.HasSuffix(line, "*/") {
+			line = line[:len(line)-2]
+		}
 		if strings.HasPrefix(line, " ") {
 			line = line[1:]
+			shift++
 		}
+		line, extra := trimDirectivePadding(line)
+		shift += extra
 		if strings.HasSuffix(line, " ") {
 			line = strings.TrimSuffix(line, " ")
 		}
-		return line, SourceMap{Lines: []LineRef{{Line: r.StartLine, Shift: 2}}}
+		return line, SourceMap{Lines: []LineRef{{Line: r.StartLine, Shift: shift}}}
 	}
 
 	// Interior lines between the delimiters.
@@ -121,24 +168,39 @@ func normalizeBlock(r Region) (string, SourceMap) {
 	// non-blank interior lines, or "" if none.
 	marker := decorativeMarker(interior)
 
-	var out []string
-	m := SourceMap{}
+	stripped := make([]string, len(interior))
+	shifts := make([]uint, len(interior))
 	for i, ln := range interior {
-		trimmed := strings.TrimRight(ln, " \t")
-		blank := trimmed == ""
+		blank := strings.TrimRight(ln, " \t") == ""
 		shift := uint(0)
-		stripped := ln
+		out := ln
 		if !blank && marker != "" && strings.HasPrefix(ln, marker) {
 			shift = uint(len(marker))
-			stripped = ln[len(marker):]
-			if strings.HasPrefix(stripped, " ") {
+			out = ln[len(marker):]
+			if strings.HasPrefix(out, " ") {
 				shift++
-				stripped = stripped[1:]
+				out = out[1:]
 			}
 		}
-		out = append(out, stripped)
-		// Interior line i sits at source line StartLine+1+i.
-		m.Lines = append(m.Lines, LineRef{Line: r.StartLine + 1 + uint(i), Shift: r.StartCol + shift})
+		stripped[i] = out
+		shifts[i] = shift
+	}
+
+	var out []string
+	m := SourceMap{}
+	for i, ln := range stripped {
+		shift := shifts[i]
+		if strings.TrimRight(ln, " \t") != "" {
+			trimmed, extra := trimDirectivePadding(ln)
+			ln = trimmed
+			shift += extra
+		}
+		out = append(out, ln)
+		// Interior line i sits at source line StartLine+1+i. Unlike the
+		// single-line case, ln is the whole source line, so indentation is
+		// already part of the stripped marker and r.StartCol must not be
+		// added again.
+		m.Lines = append(m.Lines, LineRef{Line: r.StartLine + 1 + uint(i), Shift: shift})
 	}
 	return strings.Join(out, "\n"), m
 }

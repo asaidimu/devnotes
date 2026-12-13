@@ -1159,6 +1159,106 @@ func TestFormatInsideGoCommentPreservesPrefix(t *testing.T) {
 	}
 }
 
+func TestFormatIndentedBlockCommentPreservesIndent(t *testing.T) {
+	s, _ := newTestServer(t)
+	uri := "file:///ws/block.go"
+	src := "package a\n\nfunc F() {\n" +
+		"\t/*\n" +
+		"\t * @note #x issue : Messy\n" +
+		"\t * @priority high\n" +
+		"\t * @status open\n" +
+		"\t * body line\n" +
+		"\t */\n" +
+		"}\n"
+	openDoc(t, s, uri, src)
+	acts := codeActions(t, s, uri, 4, 8, nil)
+	a := actionByTitle(t, acts, "Format all notes in file")
+	edits := decodeEdits(t, mustJSON(t, a["edit"].(map[string]any)["changes"].(map[string]any)[uri]))
+	got := applyEditsLSP(t, src, edits)
+	want := "package a\n\nfunc F() {\n" +
+		"\t/*\n" +
+		"\t * @note #x issue : Messy\n" +
+		"\t * @status open\n" +
+		"\t * @priority high\n" +
+		"\t * body line\n" +
+		"\t */\n" +
+		"}\n"
+	if got != want {
+		t.Fatalf("indented block comment format lost indentation or prefix:\ngot:  %q\nwant: %q", got, want)
+	}
+}
+
+func TestFormatSingleLineBlockCommentExpands(t *testing.T) {
+	s, _ := newTestServer(t)
+	uri := "file:///ws/oneline.go"
+	src := "package a\n\nfunc F() {\n" +
+		"\t/* @note #x issue : Messy */\n" +
+		"}\n"
+	openDoc(t, s, uri, src)
+	acts := codeActions(t, s, uri, 3, 8, nil)
+	a := actionByTitle(t, acts, "Format note")
+	edits := decodeEdits(t, mustJSON(t, a["edit"].(map[string]any)["changes"].(map[string]any)[uri]))
+	got := applyEditsLSP(t, src, edits)
+	want := "package a\n\nfunc F() {\n" +
+		"\t/*\n" +
+		"\t * @note #x issue : Messy\n" +
+		"\t */\n" +
+		"}\n"
+	if got != want {
+		t.Fatalf("single-line block comment not expanded safely:\ngot:  %q\nwant: %q", got, want)
+	}
+}
+
+func TestFormatSingleLineBlockCommentKeepsTrailingText(t *testing.T) {
+	s, _ := newTestServer(t)
+	uri := "file:///ws/oneline-trailing.go"
+	src := "package a\n\nfunc F() {\n" +
+		"\t/* @note #x issue : Messy */ // keep me\n" +
+		"}\n"
+	openDoc(t, s, uri, src)
+	acts := codeActions(t, s, uri, 3, 8, nil)
+	a := actionByTitle(t, acts, "Format all notes in file")
+	edits := decodeEdits(t, mustJSON(t, a["edit"].(map[string]any)["changes"].(map[string]any)[uri]))
+	got := applyEditsLSP(t, src, edits)
+	want := "package a\n\nfunc F() {\n" +
+		"\t/*\n" +
+		"\t * @note #x issue : Messy\n" +
+		"\t */ // keep me\n" +
+		"}\n"
+	if got != want {
+		t.Fatalf("single-line block comment lost trailing text:\ngot:  %q\nwant: %q", got, want)
+	}
+}
+
+func TestFormatIndentedGoCommentPreservesIndent(t *testing.T) {
+	s, _ := newTestServer(t)
+	uri := "file:///ws/indented.go"
+	src := "package a\n\nfunc F() {\n" +
+		"\t// @note #x issue : Messy\n" +
+		"\t// @priority high\n" +
+		"\t// @status open\n" +
+		"\t// @author jane\n" +
+		"\t//\n" +
+		"\t// body line\n" +
+		"}\n"
+	openDoc(t, s, uri, src)
+	acts := codeActions(t, s, uri, 3, 5, nil)
+	a := actionByTitle(t, acts, "Format note")
+	edits := decodeEdits(t, mustJSON(t, a["edit"].(map[string]any)["changes"].(map[string]any)[uri]))
+	got := applyEditsLSP(t, src, edits)
+	want := "package a\n\nfunc F() {\n" +
+		"\t// @note #x issue : Messy\n" +
+		"\t// @status open\n" +
+		"\t// @priority high\n" +
+		"\t// @author jane\n" +
+		"\t//\n" +
+		"\t// body line\n" +
+		"}\n"
+	if got != want {
+		t.Fatalf("indented comment format lost indentation or prefix:\ngot:  %q\nwant: %q", got, want)
+	}
+}
+
 // ---------------------------------------------------------------------------
 // Rename
 // ---------------------------------------------------------------------------

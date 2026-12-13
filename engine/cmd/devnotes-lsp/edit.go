@@ -222,10 +222,88 @@ func canonicalMetadataWithLegacy(lines [][]byte, start int, e *NoteEntry) []stri
 	return out
 }
 
+// singleLineBlock locates a note whose entire host comment is a one-line
+// /* ... */ block. Such notes cannot be formatted in place: their header and
+// closing delimiter share a line, so the formatter must expand the block.
+type singleLineBlock struct {
+	line     int
+	open     int // byte offset of "/*"
+	close    int // byte offset of the closing "*/"
+	indent   string
+	content  string
+	trailing string
+}
+
+func singleLineBlockOf(d *doc, e *NoteEntry) (singleLineBlock, bool) {
+	lines := docLines(d)
+	start := int(e.N().Range.StartLine)
+	if start < 0 || start >= len(lines) || lastLineOf(e.N()) != start {
+		return singleLineBlock{}, false
+	}
+	line := string(lines[start])
+	startCol := int(e.N().Range.StartCol)
+	for from := 0; ; {
+		openRel := strings.Index(line[from:], "/*")
+		if openRel < 0 {
+			return singleLineBlock{}, false
+		}
+		open := from + openRel
+		closeRel := strings.Index(line[open+2:], "*/")
+		if closeRel < 0 {
+			return singleLineBlock{}, false
+		}
+		close := open + 2 + closeRel
+		if startCol >= open+2 && startCol <= close {
+			indentEnd := 0
+			for indentEnd < len(line) && (line[indentEnd] == ' ' || line[indentEnd] == '\t') {
+				indentEnd++
+			}
+			return singleLineBlock{
+				line:     start,
+				open:     open,
+				close:    close,
+				indent:   line[:indentEnd],
+				content:  line[open+2 : close],
+				trailing: line[close+2:],
+			}, true
+		}
+		from = close + 2
+	}
+}
+
+// formatSingleLineBlock expands a one-line block comment into canonical
+// multi-line block form, keeping the host indentation and any text after the
+// closing delimiter.
+func formatSingleLineBlock(e *NoteEntry, b singleLineBlock) []textEditB {
+	content := strings.TrimSpace(b.content)
+	meta := canonicalMetadataWithLegacy([][]byte{[]byte(content)}, 0, e)
+	if meta == nil {
+		return nil
+	}
+	var sb strings.Builder
+	sb.WriteString("/*\n")
+	for _, m := range meta {
+		sb.WriteString(b.indent)
+		sb.WriteString(" * ")
+		sb.WriteString(m)
+		sb.WriteString("\n")
+	}
+	sb.WriteString(b.indent)
+	sb.WriteString(" */")
+	return []textEditB{{
+		StartLine: uint(b.line), StartCol: uint(b.open),
+		EndLine: uint(b.line), EndCol: uint(b.close + 2),
+		NewText: sb.String(),
+	}}
+}
+
 // formatNoteEdits computes the text edits that canonicalize one note:
 // directives are hoisted into a canonical block after the header, and body
 // lines only lose trailing whitespace. Inline @see references stay in place.
 func formatNoteEdits(d *doc, e *NoteEntry) []textEditB {
+	if b, ok := singleLineBlockOf(d, e); ok {
+		return formatSingleLineBlock(e, b)
+	}
 	lines := docLines(d)
 	start := int(e.N().Range.StartLine)
 	meta := canonicalMetadataWithLegacy(lines, start, e)

@@ -235,12 +235,12 @@ A DevNote consists of a contiguous sequence of normalized comment lines belongin
 For line comments:
 
 * the note begins at a line containing a valid `@note` header;
-* a directive is recognized only when `@name` starts a normalized line (column 0);
+* a directive is recognized when `@name` is the first non-whitespace character of a normalized line; horizontal whitespace left by the host comment prefix is ignored;
 * directives may appear before, between, or after body lines and belong to that note;
-* an indented line such as `  @status open` is body text;
+* in content without a host comment prefix (for example a bare `.dn` file), an indented line such as `  @status open` is body text;
 * `@see` may also appear inline in note text, subject to the target rules in section 18;
 * body lines continue while they remain part of the same contiguous comment region;
-* a new column-0 `@note <id> <category> : <title>` header starts a new note.
+* a new header `@note <id> <category> : <title>` starts a new note.
 
 Therefore, a column-0 `@note` header appearing in prose is **not body text**. It
 begins a new note. A bare `@note` or a word such as `@notebook` is body text.
@@ -333,7 +333,11 @@ has decorative prefix:
 
 Implementations SHOULD remove a common decorative prefix only when it is shared by all non-delimiter interior lines.
 
-Source indentation that is not part of the common decorative prefix MUST be preserved.
+Horizontal whitespace between the common decorative prefix and a directive
+token is ignored for directive recognition (section 4.2).
+
+Source indentation on body lines that is not part of the common decorative
+prefix MUST be preserved.
 
 ---
 
@@ -551,9 +555,10 @@ Core metadata directives are:
 | `@tags`     | one or more `#tag` identifiers                |       no | empty   |
 | `@created`  | ISO 8601 timestamp                            |       no | none    |
 
-Directives appear one per line and start at column 0. They may occur anywhere
-in the note, including after body text. Their order is not significant. An
-indented directive-looking line is body text.
+Directives appear one per line and start at the first non-whitespace column of
+a normalized line. They may occur anywhere in the note, including after body
+text. Their order is not significant. In content without a host comment prefix,
+an indented directive-looking line is body text.
 
 Example:
 
@@ -1036,8 +1041,10 @@ as:
 ```
 
 in the semantic body. The escape applies to every directive name, not only
-`@note`. Indented lines such as `  @status open` need no escape because they
-are already body text.
+`@note`. In bare `.dn` content, indented lines such as `  @status open` need no
+escape because they are already body text. In a host comment, padding after
+the comment marker is ignored, so `//   @status open` is a directive; use
+`\@status` to keep it literal.
 
 An implementation MAY provide additional escaping rules, but the core
 language defines only this `\@` escape.
@@ -1069,7 +1076,9 @@ The following grammar defines the core syntax after host-comment normalization.
 ```abnf
 note-block      = header-line *(directive-line / body-line)
 
-; A directive-line starts at column 0. Indented "@name" text is body-text.
+; A directive-line starts at the first non-whitespace column of a normalized
+; line. Host comment padding after the marker is not significant; in bare .dn
+; content, indented "@name" text is body-text.
 ; Inline @see is recognized inside body-text; see section 18 for targets.
 
 header-line     = "@note" WS id WS category WS ":" WS title
@@ -1168,8 +1177,10 @@ the parser performs the following steps:
    `@created`, `@author`, `@see`, or an extension).
 8. Reject duplicate core directives.
 9. Preserve unknown directives as extension metadata.
-10. Treat indented directive-looking lines as body text and collect strict
-    inline `@see` references from body text.
+10. Treat indented directive-looking lines in bare `.dn` content as body text
+    and collect strict inline `@see` references from body text. In host
+    comments, padding after the comment marker does not suppress directive
+    recognition.
 
 This eliminates the ambiguity present in shape-based detection. A malformed
 core value is reported, not reinterpreted as an extension directive.
@@ -2006,9 +2017,10 @@ The canonical form is:
 <body>
 ```
 
-A blank line before `<body>` is optional. Directives start at column 0 and may
-appear anywhere in the note; indented directive-looking lines are body text and
-inline `@see` references are allowed in prose.
+A blank line before `<body>` is optional. Directives start at the first
+non-whitespace column of a normalized line and may appear anywhere in the
+note; in bare `.dn` content, indented directive-looking lines are body text
+and inline `@see` references are allowed in prose.
 
 with:
 

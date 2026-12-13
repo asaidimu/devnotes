@@ -77,6 +77,9 @@ func CheckFile(filename, ext string, src []byte) (FileResult, error) {
 				continue
 			}
 		}
+		if !strings.HasSuffix(content, "\n") {
+			extendTerminatorMap(&sm, content)
+		}
 		ns, pdiags, err := model.BuildWithDiags([]byte(ensureTerminator(content)))
 		if err != nil {
 			return res, err
@@ -167,6 +170,23 @@ func ensureTerminator(s string) string {
 		return s
 	}
 	return s + "\n"
+}
+
+// extendTerminatorMap adds a source-map entry for the newline that
+// ensureTerminator appends. Without it, a range ending on the synthetic next
+// line collapses onto the start of the last content line, producing
+// zero-width ranges for header-only notes (and single-line block comments).
+func extendTerminatorMap(sm *normalize.SourceMap, content string) {
+	if len(sm.Lines) == 0 {
+		return
+	}
+	lines := strings.Split(content, "\n")
+	last := lines[len(lines)-1]
+	ref := sm.Lines[len(sm.Lines)-1]
+	sm.Lines = append(sm.Lines, normalize.LineRef{
+		Line:  ref.Line,
+		Shift: ref.Shift + uint(len(last)),
+	})
 }
 
 func regionsFor(lang string, src []byte) ([]normalize.Region, error) {
