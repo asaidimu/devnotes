@@ -1,3 +1,10 @@
+# [0.5.0](https://github.com/asaidimu/devnotes/compare/v0.4.1...v0.5.0) (2026-12-13)
+
+
+### Features
+
+* **engine:** support indented block comments and single-line expansion in formatter ([25210b0](https://github.com/asaidimu/devnotes/commit/25210b0411081a2dc05048ae4e63a656adf368dc))
+
 ## [0.4.1](https://github.com/asaidimu/devnotes/compare/v0.4.0...v0.4.1) (2026-11-27)
 
 
